@@ -2601,11 +2601,8 @@ bool Player::CanInteractWithNPC(Creature const* pCreature, uint32 npcFlagMask) c
         return false;
 
     // not unfriendly
-    if (FactionTemplateEntry const* factionTemplate = sObjectMgr.GetFactionTemplateEntry(pCreature->GetFactionTemplateId()))
-        if (factionTemplate->faction)
-            if (FactionEntry const* faction = sObjectMgr.GetFactionEntry(factionTemplate->faction))
-                if (faction->reputationListID >= 0 && GetReputationMgr().GetRank(faction) <= REP_UNFRIENDLY)
-                    return false;
+    if (pCreature->GetReactionTo(this) <= REP_UNFRIENDLY)
+        return false;
 
     // not too far
     if (!pCreature->IsWithinDistInMap(this, INTERACTION_DISTANCE))
@@ -21686,7 +21683,7 @@ Object* Player::GetObjectByTypeMask(ObjectGuid guid, TypeMask typeMask)
 
 void Player::SetRestType(RestType restType, uint32 areaTriggerId /*= 0*/)
 {
-    if (m_restType == REST_TYPE_NO)
+    if (restType == REST_TYPE_NO)
         RemoveFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING);
     else
     {
