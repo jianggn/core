@@ -1757,7 +1757,7 @@ void Pet::_LoadSpellCooldowns()
     if (!m_pTmpCache)
         return;
     
-    std::vector<WorldPackets::Spell::SpellCooldownEntry> cooldownEntries;
+    std::vector<WorldPackets::Spell::SpellCooldown::SpellCooldownEntry> cooldownEntries;
     auto curTime = sWorld.GetCurrentClockTime();
     for (const auto& it : m_pTmpCache->spellCooldowns)
     {
@@ -1777,10 +1777,7 @@ void Pet::_LoadSpellCooldowns()
         if (spellRecTime == std::chrono::milliseconds::zero())
             continue;
 
-        WorldPackets::Spell::SpellCooldownEntry entry;
-        entry.spellId = spellEntry->Id;
-        entry.cooldown = spellRecTime;
-        cooldownEntries.emplace_back(entry);
+        cooldownEntries.emplace_back(spellEntry->Id, uint32(spellRecTime.count()));
 
         m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, uint32(spellRecTime.count()));
 #ifdef _DEBUG
