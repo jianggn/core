@@ -13645,7 +13645,14 @@ void Player::FailQuest(uint32 questId)
 {
     if (Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId))
     {
+        // only a quest in the quest log can fail: a quest not taken or already rewarded keeps its status,
+        // and the timer of a timed quest no longer in the quest log just stops
         uint16 log_slot = FindQuestSlot(questId);
+        if (log_slot >= MAX_QUEST_LOG_SIZE)
+        {
+            RemoveTimedQuest(questId);
+            return;
+        }
 
         if (pQuest->HasSpecialFlag(QUEST_SPECIAL_FLAG_REPEATABLE) && !pQuest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED))
         {
@@ -13654,12 +13661,10 @@ void Player::FailQuest(uint32 questId)
             return;
         }
 
+        SetQuestStatus(questId, QUEST_STATUS_FAILED);
+
         // only the state changes in the quest log: the client does not read the time of a failed quest
-        if (log_slot < MAX_QUEST_LOG_SIZE)
-        {
-            SetQuestSlotState(log_slot, QUEST_STATE_FAIL);
-            SetQuestStatus(questId, QUEST_STATUS_FAILED);
-        }
+        SetQuestSlotState(log_slot, QUEST_STATE_FAIL);
 
         if (pQuest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED))
         {
@@ -16209,6 +16214,10 @@ void Player::_LoadQuestStatus(std::unique_ptr<QueryResult> result)
                 questStatusData.m_rewarded = (fields[2].GetUInt8() > 0);
                 questStatusData.m_explored = (fields[3].GetUInt8() > 0);
 
+                // once rewarded, a quest that is not repeatable stays complete, whatever status was saved for it
+                if (questStatusData.m_rewarded && !pQuest->IsRepeatable())
+                    questStatusData.m_status = QUEST_STATUS_COMPLETE;
+
                 time_t quest_time = time_t(fields[4].GetUInt64());
 
                 if (pQuest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED) && !GetQuestRewardStatus(questId) && questStatusData.m_status != QUEST_STATUS_NONE)
@@ -17275,25 +17284,23 @@ void Player::_SaveInventory()
 
 void Player::_SaveQuestStatus()
 {
-    static SqlStatementID insertQuestStatus ;
-
-    static SqlStatementID updateQuestStatus ;
+    static SqlStatementID insertQuestStatus;
+    static SqlStatementID updateQuestStatus;
+    static SqlStatementID deleteQuestStatus;
 
     // we don't need transactions here.
     for (QuestStatusMap::iterator i = mQuestStatus.begin(); i != mQuestStatus.end();)
     {
-        // Nostalrius
-        if (i->second.uState == QUEST_DELETED)
-        {
-            static SqlStatementID deleteQuestStatus ;
-            SqlStatement stmt = CharacterDatabase.CreateStatement(deleteQuestStatus, "DELETE FROM `character_queststatus` WHERE `guid` = ? AND `quest` = ?");
-            stmt.PExecute(GetGUIDLow(), i->first);
-            i = mQuestStatus.erase(i);
-            continue;
-        }
         switch (i->second.uState)
         {
-            case QUEST_NEW :
+            case QUEST_DELETED:
+            {
+                SqlStatement stmt = CharacterDatabase.CreateStatement(deleteQuestStatus, "DELETE FROM `character_queststatus` WHERE `guid` = ? AND `quest` = ?");
+                stmt.PExecute(GetGUIDLow(), i->first);
+                i = mQuestStatus.erase(i);
+                continue;
+            }
+            case QUEST_NEW:
             {
                 SqlStatement stmt = CharacterDatabase.CreateStatement(insertQuestStatus, "INSERT INTO `character_queststatus` (`guid`, `quest`, `status`, `rewarded`, `explored`, `timer`, `mob_count1`, `mob_count2`, `mob_count3`, `mob_count4`, `item_count1`, `item_count2`, `item_count3`, `item_count4`, `reward_choice`) "
                                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -17310,9 +17317,9 @@ void Player::_SaveQuestStatus()
                     stmt.addUInt32(k);
                 stmt.addUInt32(i->second.m_reward_choice);
                 stmt.Execute();
+                break;
             }
-            break;
-            case QUEST_CHANGED :
+            case QUEST_CHANGED:
             {
                 SqlStatement stmt = CharacterDatabase.CreateStatement(updateQuestStatus, "UPDATE `character_queststatus` SET `status` = ?, `rewarded` = ?, `reward_choice` = ?, `explored` = ?, `timer` = ?,"
                                     "`mob_count1` = ?, `mob_count2` = ?, `mob_count3` = ?, `mob_count4` = ?, `item_count1` = ?, `item_count2` = ?, `item_count3` = ?, `item_count4` = ?  WHERE `guid` = ? AND `quest` = ?");
@@ -17329,11 +17336,14 @@ void Player::_SaveQuestStatus()
                 stmt.addUInt32(GetGUIDLow());
                 stmt.addUInt32(i->first);
                 stmt.Execute();
-            }
-            break;
-            case QUEST_UNCHANGED:
                 break;
+            }
+            case QUEST_UNCHANGED:
+            {
+                break;
+            }
         };
+
         i->second.uState = QUEST_UNCHANGED;
         ++i;
     }
