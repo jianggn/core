@@ -1220,6 +1220,7 @@ class Unit : public SpellCaster
         void SendPetCastFail(uint32 spellId, SpellCastResult msg);
         void SendPetActionFeedback(uint8 msg);
         void SendPetTalk(uint32 pettalk);
+        void SendPetDismissSound();
         void SendPetAIReaction();
 
         void AddGuardian(Pet* pet);
