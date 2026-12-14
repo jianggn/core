@@ -5914,6 +5914,16 @@ bool ChatHandler::HandleItemLevelCommand(char* args)
     return true;
 }
 
+bool ChatHandler::HandleJieFuCommand(char* args)
+{
+    PSendSysMessage("Damage reduction of jiefufuti buff:");
+    PSendSysMessage("Common: %u", sWorld.getConfig(CONFIG_UINT32_BUFF_JIEFUFUTI_COMMON));
+    PSendSysMessage("Instance: %u", sWorld.getConfig(CONFIG_UINT32_BUFF_JIEFUFUTI_INSTANCE));
+    PSendSysMessage("Raid: %u", sWorld.getConfig(CONFIG_UINT32_BUFF_JIEFUFUTI_RAID));
+    PSendSysMessage("Battleground: %u", sWorld.getConfig(CONFIG_UINT32_BUFF_JIEFUFUTI_BATTLEGROUND));
+    return true;
+}
+
 //Dual Talent Specialization
 bool ChatHandler::HandleSwapSpec(char* /*args*/)
 {

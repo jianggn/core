@@ -939,6 +939,7 @@ class ChatHandler
 
         bool HandleHelpCommand(char* args);
         bool HandleItemLevelCommand(char* args);
+        bool HandleJieFuCommand(char* args);
         bool HandleCommandsCommand(char* args);
         bool HandleStartCommand(char* args);
         bool HandleMountCommand(char* args);
