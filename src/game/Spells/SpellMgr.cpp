@@ -3667,7 +3667,7 @@ uint32 ReplaceOldSpellProcFlags(uint32 oldFlags)
     if (oldFlags & OLD_PROC_FLAG_DONE_SPELL_CRIT)
     {
         newFlags |= PROC_FLAG_DEAL_MELEE_ABILITY;
-        newFlags |= PROC_FLAG_DEAL_RANGED_ATTACK;
+        //newFlags |= PROC_FLAG_DEAL_RANGED_ATTACK;
         newFlags |= PROC_FLAG_DEAL_RANGED_ABILITY;
         newFlags |= PROC_FLAG_DEAL_HELPFUL_ABILITY;
         newFlags |= PROC_FLAG_DEAL_HARMFUL_ABILITY;
@@ -3677,7 +3677,7 @@ uint32 ReplaceOldSpellProcFlags(uint32 oldFlags)
 
     if (oldFlags & OLD_PROC_FLAG_DONE_SPELL_HIT)
     {
-        //newFlags |= PROC_FLAG_DEAL_MELEE_ABILITY;
+        newFlags |= PROC_FLAG_DEAL_MELEE_ABILITY;
         //newFlags |= PROC_FLAG_DEAL_RANGED_ATTACK;
         newFlags |= PROC_FLAG_DEAL_RANGED_ABILITY;
         newFlags |= PROC_FLAG_DEAL_HELPFUL_ABILITY;
