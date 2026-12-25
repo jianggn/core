@@ -29,7 +29,8 @@
 
 class WorldSession;
 
-#define GOSSIP_MAX_MENU_ITEMS       32                      // client supports showing max 32 items
+#define GOSSIP_MAX_MENU_ITEMS       15                      // client reads max 15 options and takes further ones for quests
+#define GOSSIP_MAX_MENU_QUESTS      32                      // client does not check the count, more overwrite its memory
 #define DEFAULT_GOSSIP_MESSAGE      0xffffff
 
 enum Gossip_Option
@@ -301,8 +302,6 @@ class PlayerMenu
         void CloseGossip();
         void SendPointOfInterest(float X, float Y, uint32 Icon, uint32 Flags, uint32 Data, char const*  locName);
         void SendPointOfInterest(uint32 poi_id);
-        void SendTalking(uint32 textID);
-        void SendTalking(char const* title, char const* text);
 
         /*********************************************************/
         /***                    QUEST SYSTEM                   ***/

@@ -516,14 +516,10 @@ void Unit::SendHeartBeat(bool includingSelf)
 void Unit::SendMovementPacket(uint16 opcode, bool includingSelf)
 {
     m_movementInfo.SetAsServerSide();
-    WorldPacket data(opcode);
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
-    data << GetPackGUID();
-#else
-    data << GetGUID();
-#endif
-    data << m_movementInfo;
-    SendMovementMessageToSet(std::move(data), includingSelf);
+    auto packet = std::make_unique<WorldPackets::Movement::MoveUpdate>(opcode);
+    packet->moverGuid = GetObjectGuid();
+    packet->movementInfo = m_movementInfo;
+    SendMovementMessageToSet(std::move(packet), includingSelf);
 }
 
 void Unit::ResetAttackTimer(WeaponAttackType type)
@@ -4470,48 +4466,43 @@ void Unit::SendPeriodicAuraLog(SpellPeriodicAuraLogInfo const* pInfo, AuraType a
     Modifier* mod = aura->GetModifier();
     AuraType auraType = auraTypeOverride ? auraTypeOverride : mod->m_auraname;
 
-    WorldPacket data(SMSG_PERIODICAURALOG, 30);
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
-    data << aura->GetTarget()->GetPackGUID();
-    data << aura->GetRealCasterGuid().WriteAsPacked();
-#else
-    data << aura->GetTarget()->GetGUID();
-    data << aura->GetCasterGuid().GetRawValue();
-#endif
-    data << uint32(aura->GetId());                          // spellId
-    data << uint32(1);                                      // count
-    data << uint32(auraType);                               // auraId
+    WorldPackets::Spell::PeriodicAuraLogEffect effect;
+    effect.auraType = auraType;
+    effect.amount = pInfo->damage;
     switch (auraType)
     {
         case SPELL_AURA_PERIODIC_DAMAGE:
         case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
-            data << uint32(pInfo->damage);                  // damage
-            data << uint32(aura->GetSpellProto()->School);
-            data << uint32(pInfo->absorb);                  // absorb
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_5_1
-            data << int32(pInfo->resist);                   // resist
-#endif
+            effect.school = aura->GetSpellProto()->School;
+            effect.absorb = pInfo->absorb;
+            effect.resist = pInfo->resist;
             break;
         case SPELL_AURA_PERIODIC_HEAL:
         case SPELL_AURA_OBS_MOD_HEALTH:
-            data << uint32(pInfo->damage);                  // damage
             break;
         case SPELL_AURA_OBS_MOD_MANA:
         case SPELL_AURA_PERIODIC_ENERGIZE:
-            data << uint32(mod->m_miscvalue);               // power type
-            data << uint32(pInfo->damage);                  // damage
+            effect.powerType = mod->m_miscvalue;
             break;
         case SPELL_AURA_PERIODIC_MANA_LEECH:
-            data << uint32(mod->m_miscvalue);               // power type
-            data << uint32(pInfo->damage);                  // amount
-            data << float(pInfo->multiplier);               // gain multiplier
+            effect.powerType = mod->m_miscvalue;
+            effect.multiplier = pInfo->multiplier;
             break;
         default:
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Unit::SendPeriodicAuraLog: unknown aura %u", uint32(auraType));
             return;
     }
 
-    aura->GetTarget()->SendObjectMessageToSet(&data, true);
+    auto packet = std::make_unique<WorldPackets::Spell::PeriodicAuraLog>();
+    packet->targetGuid = aura->GetTarget()->GetObjectGuid();
+#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
+    packet->casterGuid = aura->GetRealCasterGuid();
+#else
+    packet->casterGuid = aura->GetCasterGuid();
+#endif
+    packet->spellId = aura->GetId();
+    packet->effects.push_back(effect);
+    aura->GetTarget()->SendObjectMessageToSet(std::move(packet), true);
 }
 
 class RemovedSpellData
@@ -5455,7 +5446,8 @@ void Unit::SendEnvironmentalDamageLog(uint8 type, uint32 damage, uint32 absorb, 
 
 uint32 Unit::GetSpellRank(SpellEntry const* spellInfo) const
 {
-    uint32 spellRank = GetLevel();
+    // A skill value like the one of players, the callers divide it by 5
+    uint32 spellRank = GetLevel() * 5;
     if (spellInfo->maxLevel > 0 && spellRank >= spellInfo->maxLevel * 5)
         spellRank = spellInfo->maxLevel * 5;
     return spellRank;
@@ -7017,6 +7009,19 @@ bool Unit::HasPendingMovementChange(MovementChangeType changeType) const
     {
         return pendingChange.movementChangeType == changeType;
     }) != m_pendingMovementChanges.end();
+}
+
+// MOVEFLAG_ROOT only changes with the client's ack. A packet sent now reaches the client after the pending
+// changes, so the last of them decides.
+bool Unit::IsRootedAfterPendingChanges() const
+{
+    auto const lastRootChange = std::find_if(m_pendingMovementChanges.rbegin(), m_pendingMovementChanges.rend(),
+        [](PlayerMovementPendingChange const& pendingChange)
+    {
+        return pendingChange.movementChangeType == ROOT;
+    });
+
+    return lastRootChange != m_pendingMovementChanges.rend() ? lastRootChange->apply : IsRooted();
 }
 
 void Unit::ResolvePendingMovementChanges(bool sendToClient, bool includingTeleport)
@@ -10239,14 +10244,10 @@ void Unit::NearLandTo(float x, float y, float z, float orientation)
     m_movementInfo.ChangePosition(x, y, z, orientation);
     m_movementInfo.SetAsServerSide();
 
-    WorldPacket data(MSG_MOVE_FALL_LAND, 41);
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
-    data << GetPackGUID();
-#else
-    data << GetGUID();
-#endif
-    data << m_movementInfo;
-    SendMovementMessageToSet(std::move(data), true);
+    auto packet = std::make_unique<WorldPackets::Movement::MoveUpdate>(MSG_MOVE_FALL_LAND);
+    packet->moverGuid = GetObjectGuid();
+    packet->movementInfo = m_movementInfo;
+    SendMovementMessageToSet(std::move(packet), true);
     TeleportPositionRelocation(x, y, z, orientation);
     DisableSpline();
 }
@@ -10355,6 +10356,10 @@ void Unit::KnockBackFrom(WorldObject const* target, float horizontalSpeed, float
 void Unit::KnockBack(float angle, float horizontalSpeed, float verticalSpeed)
 {
     if (HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT) || !movespline->Finalized())
+        return;
+
+    // Rooted without a unit state (logout timer): the client drops the knockback and never acks it
+    if (IsMovedByPlayer() && IsRootedAfterPendingChanges())
         return;
 
     InterruptNonMeleeSpells(false);
@@ -11045,6 +11050,8 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
 
     movespline->updateState(t_diff);
     bool arrived = movespline->Finalized();
+    // The client replaces its path with the one of the packet, so a follow-up starts at the current segment
+    int32 const nextPoint = movespline->_currentSplineIdx() - movespline->_Spline().first() + 1;
 
     if (arrived)
     {
@@ -11053,16 +11060,17 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
         if (HasPendingSplineDone() && !IsPlayer() && !GetPossessorGuid().IsPlayer())
             SetSplineDonePending(false);
     }
-    else if (!movespline->isCyclic() && movespline->getLastPointSent() >= 0 && movespline->getLastPointSent() < (movespline->currentPathIdx() + 3))
+    else if (!movespline->isCyclic() && movespline->getLastPointSent() >= 0 && movespline->getLastPointSent() < nextPoint + 2 &&
+        Movement::PacketBuilder::GetLastPointInPacket(*movespline, nextPoint) > movespline->getLastPointSent())
     {
-        WorldPacket data(SMSG_MONSTER_MOVE, 64);
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
-        data << GetPackGUID();
-#else
-        data << GetGUID();
-#endif
-        movespline->setLastPointSent(Movement::PacketBuilder::WriteMonsterMove(*movespline, data, movespline->getLastPointSent() + 1));
-        SendMovementMessageToSet(std::move(data), true);
+        // The points are relative to the transport, without it the client takes the unit off
+        GenericTransport* transport = GetTransport();
+        auto packet = std::make_unique<WorldPackets::Movement::MonsterMove>(transport ? SMSG_MONSTER_MOVE_TRANSPORT : SMSG_MONSTER_MOVE);
+        packet->moverGuid = GetObjectGuid();
+        if (transport)
+            packet->transportGuid = transport->GetObjectGuid();
+        movespline->setLastPointSent(Movement::PacketBuilder::FillMonsterMove(*movespline, *packet, nextPoint));
+        SendMovementMessageToSet(std::move(packet), true);
     }
 
     Movement::Location loc = movespline->ComputePosition();
@@ -11122,27 +11130,14 @@ void Unit::DisableSpline()
 
 void Unit::SendSpellGo(Unit* target, uint32 spellId) const
 {
-    SpellCastTargets targets;
-    targets.setUnitTarget(target);
-
-    WorldPacket data(SMSG_SPELL_GO, 53);
-#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
-    data << GetPackGUID();
-    data << GetPackGUID();
-#else
-    data << GetGUID();
-    data << GetGUID();
-#endif
-    data << uint32(spellId);
-    data << uint16(CAST_FLAG_UNKNOWN9);
-
-    //WriteSpellGoTargets(&data);
-    data << uint8(1);
-    data << target->GetObjectGuid();
-    data << uint8(0);
-
-    data << targets;
-    SendMessageToSet(&data, true);
+    auto packet = std::make_unique<WorldPackets::Spell::SpellGo>();
+    packet->casterGuid = GetObjectGuid();
+    packet->unitCasterGuid = GetObjectGuid();
+    packet->spellId = spellId;
+    packet->castFlags = CAST_FLAG_UNKNOWN9;
+    packet->hitTargets.push_back(target->GetObjectGuid());
+    packet->targets.setUnitTarget(target);
+    SendMessageToSet(std::move(packet), true);
 }
 
 void Unit::SendPlaySpellVisualKit(uint32 id) const

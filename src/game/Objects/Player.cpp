@@ -1673,7 +1673,7 @@ void Player::AutoReSummonPet()
 }
 
 
-bool Player::BuildEnumData(const std::unique_ptr<QueryResult>& result, WorldPacket* pData)
+bool Player::BuildEnumData(const std::unique_ptr<QueryResult>& result, WorldPackets::Character::CharEnumData& character)
 {
     //                0                1                2                3                 4                  5                6                7                      8                      9                       10
     //    "SELECT characters.guid, characters.name, characters.race, characters.class, characters.gender, characters.skin, characters.face, characters.hair_style, characters.hair_color, characters.facial_hair, characters.level, "
@@ -1695,69 +1695,46 @@ bool Player::BuildEnumData(const std::unique_ptr<QueryResult>& result, WorldPack
         return false;
     }
 
-    *pData << ObjectGuid(HIGHGUID_PLAYER, guid);
-    *pData << fields[1].GetString();                       // name
-    *pData << uint8(pRace);                                // race
-    *pData << uint8(pClass);                               // class
-    *pData << uint8(fields[4].GetUInt8());                 // gender
-
-    uint8 skin = fields[5].GetUInt8();
-    uint8 face = fields[6].GetUInt8();
-    uint8 hairStyle = fields[7].GetUInt8();
-    uint8 hairColor = fields[8].GetUInt8();
-    *pData << uint8(skin);                                 // skin
-    *pData << uint8(face);                                 // face
-    *pData << uint8(hairStyle);                            // hair style
-    *pData << uint8(hairColor);                            // hair color
-
-    uint8 facialHair = fields[9].GetUInt8();
-    *pData << uint8(facialHair);                           // facial hair
+    character.guid = ObjectGuid(HIGHGUID_PLAYER, guid);
+    character.name = fields[1].GetCppString();
+    character.race = pRace;
+    character.class_ = pClass;
+    character.gender = fields[4].GetUInt8();
+    character.skin = fields[5].GetUInt8();
+    character.face = fields[6].GetUInt8();
+    character.hairStyle = fields[7].GetUInt8();
+    character.hairColor = fields[8].GetUInt8();
+    character.facialHair = fields[9].GetUInt8();
 
     uint32 totalPlayedTime = fields[18].GetUInt32();
 
     // a character that has never entered the world is sent at level 0, which shows as level 1;
     // one created above level 1 keeps its level
     uint8 level = fields[10].GetUInt8();
-    *pData << uint8(totalPlayedTime == 0 && level == 1 ? 0 : level); // level
-    *pData << uint32(fields[11].GetUInt32());              // zone
-    *pData << uint32(fields[12].GetUInt32());              // map
+    character.level = totalPlayedTime == 0 && level == 1 ? 0 : level;
+    character.zone = fields[11].GetUInt32();
+    character.map = fields[12].GetUInt32();
+    character.x = fields[13].GetFloat();
+    character.y = fields[14].GetFloat();
+    character.z = fields[15].GetFloat();
+    character.guildId = fields[16].GetUInt32();
+    character.charFlags = fields[17].GetUInt32();
+    character.firstLogin = totalPlayedTime != 0 ? 0 : 1;
 
-    *pData << fields[13].GetFloat();                       // x
-    *pData << fields[14].GetFloat();                       // y
-    *pData << fields[15].GetFloat();                       // z
-
-    *pData << uint32(fields[16].GetUInt32());              // guild id
-
-    uint32 charFlags = fields[17].GetUInt32();
-    *pData << uint32(charFlags);                           // character flags
-
-    // First login
-    *pData << uint8(totalPlayedTime != 0 ? 0 : 1);
-
-    // Pets info
+    // show pet at selection character in character list only for non-ghost character
+    if (!(character.charFlags & CHARACTER_FLAG_GHOST) && (pClass == CLASS_WARLOCK || pClass == CLASS_HUNTER))
     {
-        uint32 petDisplayId = 0;
-        uint32 petLevel = 0;
-        uint32 petFamily = 0;
-
-        // show pet at selection character in character list only for non-ghost character
-        if (result && !(charFlags & CHARACTER_FLAG_GHOST) && (pClass == CLASS_WARLOCK || pClass == CLASS_HUNTER))
+        uint32 entry = fields[19].GetUInt32();
+        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        if (cInfo)
         {
-            uint32 entry = fields[19].GetUInt32();
-            CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
-            if (cInfo)
-            {
-                petDisplayId = fields[20].GetUInt32();
-                petLevel = fields[21].GetUInt32();
-                petFamily = cInfo->pet_family;
-            }
+            character.petDisplayId = fields[20].GetUInt32();
+            character.petLevel = fields[21].GetUInt32();
+            character.petFamily = cInfo->pet_family;
         }
-
-        *pData << uint32(petDisplayId);
-        *pData << uint32(petLevel);
-        *pData << uint32(petFamily);
     }
 
+    static_assert(WorldPackets::Character::CHAR_ENUM_EQUIPMENT_SLOTS == INVENTORY_SLOT_BAG_START + 1, "wrong number of slots");
 
     Tokens data = StrSplit(fields[22].GetCppString(), " ");
     for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_START + 1; slot++)
@@ -1766,14 +1743,10 @@ bool Player::BuildEnumData(const std::unique_ptr<QueryResult>& result, WorldPack
         uint32 itemId = GetUInt32ValueFromArray(data, visualbase);
         ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
         if (!proto)
-        {
-            *pData << uint32(0);
-            *pData << uint8(0);
             continue;
-        }
 
-        *pData << uint32(proto->DisplayInfoID);
-        *pData << uint8(proto->InventoryType);
+        character.equipment[slot].displayInfoId = proto->DisplayInfoID;
+        character.equipment[slot].inventoryType = proto->InventoryType;
     }
 
     return true;
@@ -11912,11 +11885,11 @@ void Player::SendOpenContainer(ObjectGuid itemGuid) const
     GetSession()->SendPacket(std::move(packet));
 }
 
-void Player::SendBuyError(BuyResult msg, Creature const* pCreature, uint32 item, uint32 /*param*/) const
+void Player::SendBuyError(BuyResult msg, Creature const* pCreature, uint32 vendorSlot, uint32 /*param*/) const
 {
     auto packet = std::make_unique<WorldPackets::Item::BuyFailed>();
     packet->vendorGuid = pCreature ? pCreature->GetObjectGuid() : ObjectGuid();
-    packet->itemEntry = item;
+    packet->vendorSlot = vendorSlot;
     packet->reason = msg;
     GetSession()->SendPacket(std::move(packet));
 }
@@ -18876,7 +18849,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     ItemPrototype const* pProto = sObjectMgr.GetItemPrototype(item);
     if (!pProto)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, 0, 0);
         return false;
     }
 
@@ -18884,7 +18857,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     if (!pCreature)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_DEBUG, "WORLD: BuyItemFromVendor - %s not found or you can't interact with him.", vendorGuid.GetString().c_str());
-        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, item, 0);
+        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, 0, 0);
         return false;
     }
 
@@ -18893,7 +18866,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
 
     if ((!vItems || vItems->Empty()) && (!tItems || tItems->Empty()))
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, 0, 0);
         return false;
     }
 
@@ -18910,15 +18883,26 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
 
     if (vendorslot >= vCount + tCount)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, 0, 0);
         return false;
     }
 
     VendorItem const* crItem = vendorslot < vCount ? vItems->GetItem(vendorslot) : tItems->GetItem(vendorslot - vCount);
     if (!crItem || crItem->item != item || !IsVendorItemVisible(pCreature, crItem, pProto))
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, 0, 0);
         return false;
+    }
+
+    // SMSG_LIST_INVENTORY numbers only visible rows. Report that same
+    // compact slot so the client updates the right item.
+    uint32 clientVendorSlot = 0;
+    for (size_t i = 0; i <= vendorslot; ++i)
+    {
+        VendorItem const* listedItem = i < vCount ? vItems->GetItem(i) : tItems->GetItem(i - vCount);
+        ItemPrototype const* listedProto = listedItem ? sObjectMgr.GetItemPrototype(listedItem->item) : nullptr;
+        if (IsVendorItemVisible(pCreature, listedItem, listedProto))
+            ++clientVendorSlot;
     }
 
     uint32 totalCount = pProto->BuyCount * count;
@@ -18926,9 +18910,11 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     // check current item amount if it limited
     if (crItem->maxcount != 0)
     {
-        if (pCreature->GetVendorItemCurrentCount(crItem) < totalCount)
+        uint32 const currentCount = pCreature->GetVendorItemCurrentCount(crItem);
+        if (currentCount < totalCount)
         {
-            SendBuyError(BUY_ERR_ITEM_ALREADY_SOLD, pCreature, item, 0);
+            // Same message, but only BUY_ERR_ITEM_ALREADY_SOLD sets the shown stock to 0
+            SendBuyError(currentCount ? BUY_ERR_ITEM_SOLD_OUT : BUY_ERR_ITEM_ALREADY_SOLD, pCreature, clientVendorSlot, 0);
             return false;
         }
     }
@@ -18939,7 +18925,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
 
     if (uint32(GetReputationRank(reqFaction)) < pProto->RequiredReputationRank)
     {
-        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, pCreature, item, 0);
+        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, pCreature, clientVendorSlot, 0);
         return false;
     }
 
@@ -18948,7 +18934,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     // do not check level requirement for normal items (PvP related bonus items is another case)
     if (pProto->RequiredHonorRank && (playerRank < (uint8)pProto->RequiredHonorRank || GetLevel() < pProto->RequiredLevel))
     {
-        SendBuyError(BUY_ERR_RANK_REQUIRE, pCreature, item, 0);
+        SendBuyError(BUY_ERR_RANK_REQUIRE, pCreature, clientVendorSlot, 0);
         return false;
     }
 
@@ -18960,7 +18946,7 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
 
     if (GetMoney() < price)
     {
-        SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, item, 0);
+        SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, clientVendorSlot, 0);
         return false;
     }
 
@@ -19027,17 +19013,6 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
         return false;
 
     uint32 new_count = pCreature->UpdateVendorItemCurrentCount(crItem, totalCount);
-
-    // SMSG_LIST_INVENTORY numbers only visible rows. Report that same
-    // compact slot so the client updates the item it just purchased.
-    uint32 clientVendorSlot = 0;
-    for (size_t i = 0; i <= vendorslot; ++i)
-    {
-        VendorItem const* listedItem = i < vCount ? vItems->GetItem(i) : tItems->GetItem(i - vCount);
-        ItemPrototype const* listedProto = listedItem ? sObjectMgr.GetItemPrototype(listedItem->item) : nullptr;
-        if (IsVendorItemVisible(pCreature, listedItem, listedProto))
-            ++clientVendorSlot;
-    }
 
     auto packet = std::make_unique<WorldPackets::Item::BuyItemResponse>();
     packet->vendorGuid = pCreature->GetObjectGuid();

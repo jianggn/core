@@ -1350,6 +1350,7 @@ class Unit : public SpellCaster
         void PushPendingMovementChange(PlayerMovementPendingChange newChange);
         bool HasPendingMovementChange() const { return !m_pendingMovementChanges.empty(); }
         bool HasPendingMovementChange(MovementChangeType changeType) const;
+        bool IsRootedAfterPendingChanges() const;
         void ResolvePendingMovementChanges(bool sendToClient, bool includingTeleport);
         void ResolvePendingMovementChange(PlayerMovementPendingChange& change, bool sendToClient);
         bool FindPendingMovementFlagChange(uint32 movementCounter, bool applyReceived, MovementChangeType changeTypeReceived);

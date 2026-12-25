@@ -766,7 +766,7 @@ class Player final: public Unit
         void Update(uint32 update_diff, uint32 time) override;
         void Heartbeat() override;
 
-        static bool BuildEnumData(const std::unique_ptr<QueryResult>& result,  WorldPacket* pData);
+        static bool BuildEnumData(const std::unique_ptr<QueryResult>& result, WorldPackets::Character::CharEnumData& character);
 
         /**
          * @brief Can only be called from Master server (or ASSERT will fail)
@@ -1002,7 +1002,7 @@ class Player final: public Unit
         uint32 GetMaxKeyringSize() const { return 0; }
 #endif
         void SendEquipError(InventoryResult msg, Item const* pItem = nullptr, Item const* pItem2 = nullptr, uint8 bagSlot = 0, uint32 itemid = 0) const;
-        void SendBuyError(BuyResult msg, Creature const* pCreature, uint32 item, uint32 param) const;
+        void SendBuyError(BuyResult msg, Creature const* pCreature, uint32 vendorSlot, uint32 param) const;
         void SendSellError(SellResult msg, Creature const* pCreature, ObjectGuid itemGuid, uint32 param) const;
         void SendOpenContainer(ObjectGuid itemGuid) const;
         bool IsVendorItemVisible(Creature* vendor, VendorItem const* vendorItem, ItemPrototype const* itemProto);

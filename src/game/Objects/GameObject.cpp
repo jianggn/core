@@ -416,8 +416,7 @@ void GameObject::Update(uint32 update_diff, uint32 /*p_time*/)
                             {
                                 caster->FinishSpell(CURRENT_CHANNELED_SPELL);
 
-                                WorldPacket data(SMSG_FISH_NOT_HOOKED, 0);
-                                caster->GetSession()->SendPacket(&data);
+                                caster->GetSession()->SendPacket(std::make_unique<WorldPackets::Misc::FishNotHooked>());
                             }
                             // can be deleted
                             m_lootState = GO_JUST_DEACTIVATED;
@@ -1577,9 +1576,9 @@ void GameObject::Use(Unit* user)
 
                 if (info->goober.pageId)                    // show page...
                 {
-                    WorldPacket data(SMSG_GAMEOBJECT_PAGETEXT, 8);
-                    data << ObjectGuid(GetObjectGuid());
-                    player->GetSession()->SendPacket(&data);
+                    auto packet = std::make_unique<WorldPackets::Misc::GameObjectPageText>();
+                    packet->gameObjectGuid = GetObjectGuid();
+                    player->GetSession()->SendPacket(std::move(packet));
                 }
                 else if (info->goober.gossipID)             // ...or gossip, if page does not exist
                 {
@@ -1739,8 +1738,7 @@ void GameObject::Use(Unit* user)
                         // fish escaped, can be deleted now
                         SetLootState(GO_JUST_DEACTIVATED);
 
-                        WorldPacket data(SMSG_FISH_ESCAPED, 0);
-                        player->GetSession()->SendPacket(&data);
+                        player->GetSession()->SendPacket(std::make_unique<WorldPackets::Misc::FishEscaped>());
                     }
                     break;
                 }
@@ -1750,8 +1748,7 @@ void GameObject::Use(Unit* user)
                 {
                     SetLootState(GO_JUST_DEACTIVATED);
 
-                    WorldPacket data(SMSG_FISH_NOT_HOOKED, 0);
-                    player->GetSession()->SendPacket(&data);
+                    player->GetSession()->SendPacket(std::make_unique<WorldPackets::Misc::FishNotHooked>());
                     break;
                 }
             }
@@ -2480,17 +2477,17 @@ bool GameObject::HasCustomAnim() const
 
 void GameObject::SendGameObjectCustomAnim(uint32 animId /*= 0*/)
 {
-    WorldPacket data(SMSG_GAMEOBJECT_CUSTOM_ANIM, 8 + 4);
-    data << GetObjectGuid();
-    data << uint32(animId);
-    SendMessageToSet(&data, true);
+    auto packet = std::make_unique<WorldPackets::Misc::GameObjectCustomAnim>();
+    packet->gameObjectGuid = GetObjectGuid();
+    packet->animId = animId;
+    SendMessageToSet(std::move(packet), true);
 }
 
 void GameObject::SendGameObjectReset()
 {
-    WorldPacket data(SMSG_GAMEOBJECT_RESET_STATE, 8);
-    data << GetObjectGuid();
-    SendMessageToSet(&data, true);
+    auto packet = std::make_unique<WorldPackets::Misc::GameObjectResetState>();
+    packet->gameObjectGuid = GetObjectGuid();
+    SendMessageToSet(std::move(packet), true);
 }
 
 void GameObject::Despawn()
@@ -2652,17 +2649,14 @@ SpellEntry const* GameObject::GetSpellForLock(Player const* player) const
 
     for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
     {
-        if (!lock->Type[i])
-            continue;
-
         if (lock->Type[i] != LOCK_KEY_SKILL)
-            break;
+            continue;
 
         for (auto&& playerSpell : player->GetSpellMap())
             if (SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(playerSpell.first))
-                for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_OPEN_LOCK && ((uint32)spellInfo->EffectMiscValue[i]) == lock->Index[i])
-                        if (player->CalculateSpellEffectValue(nullptr, spellInfo, SpellEffectIndex(i), nullptr) >= int32(lock->Skill[i]))
+                for (uint8 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if (spellInfo->Effect[j] == SPELL_EFFECT_OPEN_LOCK && ((uint32)spellInfo->EffectMiscValue[j]) == lock->Index[i])
+                        if (player->CalculateSpellEffectValue(nullptr, spellInfo, SpellEffectIndex(j), nullptr) >= int32(lock->Skill[i]))
                             return spellInfo;
     }
 
