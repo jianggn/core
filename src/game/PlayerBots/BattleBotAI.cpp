@@ -1011,7 +1011,7 @@ bool BattleBotAI::UpdateBattleGroundAI()
 
 bool BattleBotAI::TryUseBattleGroundFlag(uint32 entry)
 {
-    GameObject* pGo = me->FindNearestGameObject(entry, INTERACTION_DISTANCE);
+    GameObject* pGo = me->FindNearestGameObject(entry, TALK_DISTANCE);
     if (!pGo)
         return false;
 

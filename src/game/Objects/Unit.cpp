@@ -7106,6 +7106,7 @@ void Unit::ResolvePendingMovementChange(PlayerMovementPendingChange& change, boo
     }
 }
 
+#if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_4_2
 bool Unit::FindPendingMovementFlagChange(uint32 movementCounter, bool applyReceived, MovementChangeType changeTypeReceived)
 {
     for (auto pendingChange = m_pendingMovementChanges.begin(); pendingChange != m_pendingMovementChanges.end(); pendingChange++)
@@ -7124,6 +7125,22 @@ bool Unit::FindPendingMovementFlagChange(uint32 movementCounter, bool applyRecei
 
     return false;
 }
+#else
+bool Unit::FindPendingMovementFlagChange(bool& applyReceived, MovementChangeType changeTypeReceived)
+{
+    for (auto pendingChange = m_pendingMovementChanges.begin(); pendingChange != m_pendingMovementChanges.end(); pendingChange++)
+    {
+        if (pendingChange->movementChangeType != changeTypeReceived)
+            continue;
+
+        applyReceived = pendingChange->apply;
+        m_pendingMovementChanges.erase(pendingChange);
+        return true;
+    }
+
+    return false;
+}
+#endif
 
 bool Unit::FindPendingMovementRootChange(uint32 movementCounter, bool applyReceived)
 {
@@ -11127,6 +11144,14 @@ void Unit::DisableSpline()
     movespline->_Interrupt();
 }
 
+void Unit::MarkForMovementUpdate()
+{
+    if (!IsInWorld())
+        return;
+
+    AddDelayedAction(OBJECT_DELAYED_MARK_CLIENT_UPDATE);
+    AddDelayedAction(OBJECT_DELAYED_MARK_MOVEMENT_UPDATE);
+}
 
 void Unit::SendSpellGo(Unit* target, uint32 spellId) const
 {
