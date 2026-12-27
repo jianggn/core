@@ -1761,6 +1761,9 @@ bool Player::ToggleAFK()
 
     bool state = IsAFK();
 
+    if (MasterPlayer* masterPlr = GetSession()->GetMasterPlayer())
+        masterPlr->SetChatTag(GetChatTag());
+
     // afk player not allowed in battleground
     if (state && InBattleGround())
         LeaveBattleground();
@@ -1774,6 +1777,9 @@ bool Player::ToggleDND()
 
     if (GetGroup())
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
+    if (MasterPlayer* masterPlr = GetSession()->GetMasterPlayer())
+        masterPlr->SetChatTag(GetChatTag());
 
     return HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_DND);
 }
@@ -6164,7 +6170,7 @@ bool Player::SetPosition(float x, float y, float z, float orientation, bool tele
                     SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POSITION);
 
                 if (Player* pTrader = GetTrader())
-                    if (!IsWithinDistInMap(pTrader, INTERACTION_DISTANCE))
+                    if (!IsWithinDistInMap(pTrader, TRADE_DISTANCE, true, SizeFactor::None))
                         TradeCancel(true, TRADE_STATUS_TRADE_CANCELED);   // will close both side trade windows
 
                 if (uint32 const timerMax = sWorld.getConfig(CONFIG_UINT32_RELOCATION_VMAP_CHECK_TIMER))
@@ -14385,8 +14391,9 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
                 uint32 curItemCount = q_status.m_itemcount[j];
 
                 // With non-quest items, you can have more than the required by the quest.
+                // The bank counts as in AdjustQuestReqItemCount, moving items between bank and bags changes no counter.
                 if (curItemCount >= reqItemCount)
-                    curItemCount = GetItemCount(entry, false);
+                    curItemCount = GetItemCount(entry, true);
 
                 uint16 newItemCount = (count > curItemCount) ? 0 : curItemCount - count;
                 newItemCount = std::min<uint16>(newItemCount, reqItemCount);

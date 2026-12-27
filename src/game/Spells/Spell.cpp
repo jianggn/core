@@ -4517,10 +4517,10 @@ void Spell::SendCastResult(SpellCastResult result)
     if (result == SPELL_CAST_OK && m_IsTriggeredSpell)
         return;
 
-    SendCastResult((Player*)m_caster, m_originalSpellInfo ? m_originalSpellInfo : m_spellInfo, result);
+    SendCastResult((Player*)m_caster, m_originalSpellInfo ? m_originalSpellInfo : m_spellInfo, result, m_CastItem);
 }
 
-void Spell::SendCastResult(Player const* caster, SpellEntry const* spellInfo, SpellCastResult result)
+void Spell::SendCastResult(Player const* caster, SpellEntry const* spellInfo, SpellCastResult result, Item const* pCastItem)
 {
     auto packet = std::make_unique<WorldPackets::Spell::CastResult>();
     packet->spellId = spellInfo->Id;
@@ -4541,6 +4541,12 @@ void Spell::SendCastResult(Player const* caster, SpellEntry const* spellInfo, Sp
                 break;
             case SPELL_FAILED_REQUIRES_AREA:
                 packet->failureArg1 = sSpellMgr.GetRequiredAreaForSpell(spellInfo->Id);
+                break;
+            case SPELL_FAILED_REAGENTS:
+                packet->failureArg1 = spellInfo->GetFirstMissingReagent(caster, pCastItem);
+                break;
+            case SPELL_FAILED_TOTEMS:
+                packet->failureArg1 = spellInfo->GetFirstMissingTotem(caster);
                 break;
             case SPELL_FAILED_EQUIPPED_ITEM_CLASS:
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_5_1
@@ -5404,10 +5410,9 @@ SpellCastResult Spell::CheckCast(bool strict)
         && !m_spellInfo->IsAutoRepeatRangedSpell() // auto shot managed by attack timer
         && !m_caster->IsSpellReady(m_spellInfo, m_CastItem ? m_CastItem->GetProto() : nullptr))
     {
-        if (m_triggeredByAuraSpell || m_spellInfo->Attributes & SPELL_ATTR_COOLDOWN_ON_EVENT)
+        if (m_triggeredByAuraSpell || m_spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT))
             return SPELL_FAILED_DONT_REPORT;
-        // only SPELL_FAILED_NOT_READY lets the client release a cooldown it holds until an event
-        else if (m_CastItem && !m_spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT))
+        else if (m_CastItem)
             return SPELL_FAILED_ITEM_NOT_READY;
         else
             return SPELL_FAILED_NOT_READY;
@@ -7378,25 +7383,27 @@ bool Spell::IgnoreItemRequirements() const
 
 SpellCastResult Spell::CheckItems()
 {
-    // Check creature casts again here, even though they are checked in CreatureAI
-    // Need to do this for some melee attacks which are channeled, and then triggered
-    // eg. 13736
-    if (Creature* creature = m_caster->ToCreature())
-    {
-        // If the unit is disarmed and the skill requires a weapon, it cannot be cast
-        if (creature->HasWeapon() && !creature->CanUseEquippedWeapon(BASE_ATTACK))
-        {
-            for (uint32 i : m_spellInfo->Effect)
-            {
-                if (i == SPELL_EFFECT_WEAPON_DAMAGE || i == SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL)
-                    return SPELL_FAILED_EQUIPPED_ITEM;
-            }
-        }
-    }
-
     Player* pCaster = m_caster->ToPlayer();
     if (!pCaster)
+    {
+        // Check creature casts again here, even though they are checked in CreatureAI
+        // Need to do this for some melee attacks which are channeled, and then triggered
+        // eg. 13736
+        if (Creature* creature = m_caster->ToCreature())
+        {
+            // If the unit is disarmed and the skill requires a weapon, it cannot be cast
+            if (creature->HasWeapon() && !creature->CanUseEquippedWeapon(BASE_ATTACK))
+            {
+                for (uint32 i : m_spellInfo->Effect)
+                {
+                    if (i == SPELL_EFFECT_WEAPON_DAMAGE || i == SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL)
+                        return SPELL_FAILED_EQUIPPED_ITEM;
+                }
+            }
+        }
+
         return SPELL_CAST_OK;
+    }
 
     // cast item checks
     if (m_CastItem)
@@ -7503,7 +7510,9 @@ SpellCastResult Spell::CheckItems()
         else if (m_attackType == OFF_ATTACK)
             ignore = pPlayer->GetWeaponForAttack(BASE_ATTACK);
 
-        if (!pPlayer->HasItemFitToSpellReqirements(m_spellInfo, ignore))
+        if (!pPlayer->HasItemFitToSpellReqirements(m_spellInfo, ignore) ||
+            m_spellInfo->HasAttribute(SPELL_ATTR_EX3_REQUIRES_MAIN_HAND_WEAPON) &&
+            pPlayer->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISARMED))
         {
             if (m_IsTriggeredSpell)
                 return SPELL_FAILED_DONT_REPORT;
@@ -7519,7 +7528,6 @@ SpellCastResult Spell::CheckItems()
 #endif
 
             return SPELL_FAILED_EQUIPPED_ITEM_CLASS;
-
         }
     }
 
@@ -7541,54 +7549,11 @@ SpellCastResult Spell::CheckItems()
     // check reagents (ignore triggered spells with reagents processed by original spell) and special reagent ignore case.
     if (!IgnoreItemRequirements())
     {
-        for (uint32 i = 0; i < MAX_SPELL_REAGENTS; ++i)
-        {
-            if (m_spellInfo->Reagent[i] <= 0)
-                continue;
+        if (m_spellInfo->GetFirstMissingReagent(pCaster, m_CastItem))
+            return SPELL_FAILED_REAGENTS;
 
-            uint32 itemid    = m_spellInfo->Reagent[i];
-            uint32 itemcount = m_spellInfo->ReagentCount[i];
-
-            // if CastItem is also spell reagent
-            if (m_CastItem && m_CastItem->GetEntry() == itemid)
-            {
-                ItemPrototype const* proto = m_CastItem->GetProto();
-                if (!proto)
-                    return SPELL_FAILED_ITEM_NOT_READY;
-                for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
-                {
-                    // CastItem will be used up and does not count as reagent
-                    int32 charges = m_CastItem->GetSpellCharges(s);
-                    if (proto->Spells[s].SpellCharges < 0 && abs(charges) < 2 && itemcount > 1)
-                    {
-                        ++itemcount;
-                        break;
-                    }
-                }
-            }
-
-            if (!pCaster->HasItemCount(itemid, itemcount))
-                return SPELL_FAILED_ITEM_NOT_READY;
-        }
-
-        // check totem-item requirements (items presence in inventory)
-        uint32 totems = MAX_SPELL_TOTEMS;
-        for (uint32 i : m_spellInfo->Totem)
-        {
-            if (i != 0)
-            {
-                if (pCaster->HasItemCount(i, 1))
-                {
-                    totems -= 1;
-                    continue;
-                }
-            }
-            else
-                totems -= 1;
-        }
-
-        if (totems != 0)
-            return SPELL_FAILED_ITEM_GONE;                      //[-ZERO] not sure of it
+        if (m_spellInfo->GetFirstMissingTotem(pCaster))
+            return SPELL_FAILED_TOTEMS;
     }
 
     for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
