@@ -3481,7 +3481,7 @@ void Spell::EffectDispel(SpellEffectIndex effIdx)
                 else
                     unitTarget->RemoveAuraHolderDueToSpellByDispel(dispelledHolder->GetId(), j.second, dispelledHolder->GetCasterGuid());
             }
-            m_caster->SendMessageToSet(&data, true);
+            m_caster->SendMessageToSet(std::move(packet), true);
 
             // On success dispel
             if (m_spellScript)
