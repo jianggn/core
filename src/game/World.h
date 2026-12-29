@@ -99,6 +99,7 @@ enum eConfigUInt32Values
     CONFIG_UINT32_COMPRESSION_LEVEL = 0,
     CONFIG_UINT32_COMPRESSION_UPDATE_SIZE,
     CONFIG_UINT32_COMPRESSION_MOVEMENT_COUNT,
+    CONFIG_UINT32_COMPRESSION_BROADCASTER_COUNT,
     CONFIG_UINT32_LOGIN_QUEUE_GRACE_PERIOD_SECS,
     CONFIG_UINT32_CHARACTER_SCREEN_MAX_IDLE_TIME,
     CONFIG_UINT32_PLAYER_HARD_LIMIT,
@@ -982,7 +983,7 @@ class World
         bool configNoReload(bool reload, eConfigFloatValues index, char const* fieldname, float defvalue);
         bool configNoReload(bool reload, eConfigBoolValues index, char const* fieldname, bool defvalue);
 
-        static volatile bool m_stopEvent;
+        static std::atomic<bool> m_stopEvent;
         static uint8 m_ExitCode;
         uint32 m_ShutdownTimer = 0;
         uint32 m_ShutdownMask = 0;
