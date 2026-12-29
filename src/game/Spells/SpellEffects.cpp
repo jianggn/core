@@ -3746,8 +3746,8 @@ void Spell::EffectSummonGuardian(SpellEffectIndex effIdx)
         }
     }
 
-    // Special case: Pet 200149 (Blessed Hammer) always matches caster level
-    if (petEntry == 200149 && m_casterUnit->GetTypeId() == TYPEID_PLAYER)
+    // Special case: Pet 200149 (Blessed Hammer)/200179 (Necrons) always matches caster level
+    if ((petEntry == 200149 || petEntry == 200179) && m_casterUnit->GetTypeId() == TYPEID_PLAYER)
         level = m_casterUnit->GetLevel();
 
     // select center of summon position
