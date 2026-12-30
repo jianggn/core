@@ -1675,10 +1675,10 @@ bool Pet::InitStatsForLevel(uint32 petlevel, Unit const* owner)
             }
             else if (owner->IsPlayer() && creatureId == 200179)
             {
-                SetCreateHealth((pCLS->health * cinfo->health_multiplier + owner->GetMaxHealth()) * healthMod);
-                SetCreateMana(pCLS->mana * cinfo->mana_multiplier + owner->GetMaxPower(POWER_MANA));
-                SetCreateResistance(SPELL_SCHOOL_NORMAL, (pCLS->armor * cinfo->armor_multiplier + owner->GetArmor()));
-                float const meleeDamageAverage = (pCLS->melee_damage * cinfo->damage_multiplier + owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_POS + SPELL_SCHOOL_SHADOW) * 0.4f) * damageMod;
+                SetCreateHealth((pCLS->health * cinfo->health_multiplier + owner->GetMaxHealth() * 0.5f) * healthMod);
+                SetCreateMana(pCLS->mana * cinfo->mana_multiplier + owner->GetMaxPower(POWER_MANA) * 0.5f);
+                SetCreateResistance(SPELL_SCHOOL_NORMAL, (pCLS->armor * cinfo->armor_multiplier + owner->GetArmor() * 0.5f));
+                float const meleeDamageAverage = (pCLS->melee_damage * cinfo->damage_multiplier + owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_POS + SPELL_SCHOOL_SHADOW) * 0.5f) * damageMod;
                 float const meleeDamageVariance = meleeDamageAverage * cinfo->damage_variance;
                 SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, meleeDamageAverage - meleeDamageVariance);
                 SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, meleeDamageAverage + meleeDamageVariance);
