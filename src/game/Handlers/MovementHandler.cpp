@@ -254,12 +254,10 @@ void Player::ExecuteTeleportNear()
 
     SetSemaphoreTeleportNear(false);
 
-    // send MSG_MOVE_TELEPORT to observers around both old and new position
     WorldLocation const& dest = GetTeleportDest();
     MovementPacketSender::SendTeleportToObservers(this, dest.x, dest.y, dest.z, dest.o);
     m_movementInfo.UpdateTime(WorldTimer::getMSTime());
     TeleportPositionRelocation(dest);
-    MovementPacketSender::SendTeleportToObservers(this, dest.x, dest.y, dest.z, dest.o);
 
     // if player is sheeped make him wander around new position
     if (GetMotionMaster()->GetCurrentMovementGeneratorType() == CONFUSED_MOTION_TYPE)
